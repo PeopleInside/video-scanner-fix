@@ -88,6 +88,24 @@ class Video_Scanner_Fix_Logger {
         }
     }
 
+    /**
+     * Returns the log row for a given post + video URL (or null if none).
+     */
+    public static function get_entry($post_id, $video_url) {
+        global $wpdb;
+        $table = self::get_table_name();
+        $post_id   = intval($post_id);
+        $video_url = esc_url_raw($video_url);
+        if ($post_id <= 0 || empty($video_url)) {
+            return null;
+        }
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$table} WHERE post_id = %d AND video_url = %s LIMIT 1",
+            $post_id,
+            $video_url
+        ), ARRAY_A);
+    }
+
     public static function get_logs($limit = 50, $offset = 0, $status_filter = '', $search = '') {
         global $wpdb;
         $table = self::get_table_name();
@@ -169,6 +187,7 @@ class Video_Scanner_Fix_Logger {
         $errors         = $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status = 'error'");
         $ignored        = $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status = 'ignored'");
         $geo_restricted = $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status = 'geo_restricted'");
+        $recheck        = $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE status = 'recheck'");
 
         return array(
             'total'          => intval($total),
@@ -176,7 +195,8 @@ class Video_Scanner_Fix_Logger {
             'valid'          => intval($valid),
             'errors'         => intval($errors),
             'ignored'        => intval($ignored),
-            'geo_restricted' => intval($geo_restricted)
+            'geo_restricted' => intval($geo_restricted),
+            'recheck'        => intval($recheck)
         );
     }
 

@@ -187,6 +187,7 @@ class Video_Scanner_Fix_Admin {
                     'errors'                => __('Errors', 'video-scanner-fix'),
                     'geo_blocked'           => __('Geo Blocked', 'video-scanner-fix'),
                     'ignored'               => __('Ignored', 'video-scanner-fix'),
+                    'rechecking'            => __('Re-checking', 'video-scanner-fix'),
                     'valid'                 => __('Valid', 'video-scanner-fix'),
                     'recheck'               => __('Re-check', 'video-scanner-fix'),
                     'ignore'                => __('Ignore', 'video-scanner-fix'),
@@ -328,6 +329,14 @@ class Video_Scanner_Fix_Admin {
                 <div class="vsf-stat-data">
                     <span class="vsf-stat-number"><?php echo esc_html($stats['broken']); ?></span>
                     <span class="vsf-stat-label"><?php _e('Broken Links Detected', 'video-scanner-fix'); ?></span>
+                </div>
+            </div>
+
+            <div class="vsf-card vsf-stat-card vsf-stat-clickable" data-filter="recheck" style="border-left-color: #0284c7; cursor:pointer;" title="<?php _e('Click to view videos waiting to be re-checked', 'video-scanner-fix'); ?>">
+                <div class="vsf-stat-icon"><span class="dashicons dashicons-backup" style="color:#0284c7;"></span></div>
+                <div class="vsf-stat-data">
+                    <span class="vsf-stat-number"><?php echo esc_html(isset($stats['recheck']) ? $stats['recheck'] : 0); ?></span>
+                    <span class="vsf-stat-label"><?php _e('Waiting for Re-check', 'video-scanner-fix'); ?></span>
                 </div>
             </div>
 
@@ -593,6 +602,14 @@ class Video_Scanner_Fix_Admin {
                         </td>
                     </tr>
                     <tr>
+                        <th scope="row"><label for="recheck_delay_hours"><?php _e('Confirm Broken Videos', 'video-scanner-fix'); ?></label></th>
+                        <td>
+                            <input type="number" id="recheck_delay_hours" name="recheck_delay_hours" value="<?php echo esc_attr(isset($settings['recheck_delay_hours']) && $settings['recheck_delay_hours'] !== '' ? intval($settings['recheck_delay_hours']) : Video_Scanner_Fix_Scanner::RECHECK_DEFAULT_HOURS); ?>" min="0" max="48" class="small-text" />
+                            <?php _e('hours', 'video-scanner-fix'); ?>
+                            <p class="description"><?php _e('When a video looks broken, it is not reported immediately: it is put "in re-check" and verified again after this many hours. Only if it is still broken it is marked as broken, included in the email report and the post actions above are applied. This avoids false alerts caused by temporary problems. Set 0 to report broken videos immediately.', 'video-scanner-fix'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
                         <th scope="row"><?php _e('Country Geo-Restriction Check', 'video-scanner-fix'); ?></th>
                         <td>
                             <label>
@@ -668,6 +685,7 @@ class Video_Scanner_Fix_Admin {
                     <button type="button" class="button button-secondary vsf-log-filter-btn active" data-filter="all"><?php _e('All', 'video-scanner-fix'); ?></button>
                     <button type="button" class="button button-secondary vsf-log-filter-btn" data-filter="valid"><?php _e('Valid', 'video-scanner-fix'); ?></button>
                     <button type="button" class="button button-secondary vsf-log-filter-btn" data-filter="broken"><?php _e('Broken', 'video-scanner-fix'); ?></button>
+                    <button type="button" class="button button-secondary vsf-log-filter-btn" data-filter="recheck"><?php _e('Re-checking', 'video-scanner-fix'); ?></button>
                     <button type="button" class="button button-secondary vsf-log-filter-btn" data-filter="geo_restricted"><?php _e('Geo-Restricted', 'video-scanner-fix'); ?></button>
                     <button type="button" class="button button-secondary vsf-log-filter-btn" data-filter="ignored"><?php _e('Ignored', 'video-scanner-fix'); ?></button>
                     <button type="button" class="button button-secondary vsf-log-filter-btn" data-filter="error"><?php _e('Errors', 'video-scanner-fix'); ?></button>
@@ -714,6 +732,8 @@ class Video_Scanner_Fix_Admin {
                                 <td>
                                     <?php if ($log['status'] === 'broken'): ?>
                                         <span class="vsf-badge vsf-badge-danger"><?php _e('Broken', 'video-scanner-fix'); ?></span>
+                                    <?php elseif ($log['status'] === 'recheck'): ?>
+                                        <span class="vsf-badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #7dd3fc;"><?php _e('Re-checking', 'video-scanner-fix'); ?></span>
                                     <?php elseif ($log['status'] === 'error'): ?>
                                         <span class="vsf-badge" style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5;"><?php _e('Error', 'video-scanner-fix'); ?></span>
                                     <?php elseif ($log['status'] === 'geo_restricted'): ?>
@@ -868,6 +888,7 @@ class Video_Scanner_Fix_Admin {
             $settings['notify_on_broken']   = isset($_POST['notify_on_broken']) ? 1 : 0;
             $settings['notify_on_manual']   = isset($_POST['notify_on_manual']) ? 1 : 0;
             $settings['notify_ignore_geo_restricted'] = isset($_POST['notify_ignore_geo_restricted']) ? 1 : 0;
+            $settings['recheck_delay_hours'] = isset($_POST['recheck_delay_hours']) ? max(0, min(48, intval($_POST['recheck_delay_hours']))) : Video_Scanner_Fix_Scanner::RECHECK_DEFAULT_HOURS;
             $settings['notify_email']       = isset($_POST['notify_email']) ? sanitize_email($_POST['notify_email']) : get_option('admin_email');
             $settings['check_geo_restriction'] = isset($_POST['check_geo_restriction']) ? 1 : 0;
             $settings['target_country']     = isset($_POST['target_country']) ? strtoupper(sanitize_text_field($_POST['target_country'])) : 'IT';

@@ -231,6 +231,7 @@
 .vsf-log-entry-error { color: #f87171; }
 .vsf-log-entry-valid { color: #51cf66; }
 .vsf-log-entry-ignored { color: #fcc419; }
+.vsf-log-entry-recheck { color: #74c0fc; }
 .vsf-log-entry-info { color: #339af0; }
 
 .vsf-badge {

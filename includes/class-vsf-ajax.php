@@ -80,7 +80,7 @@ class Video_Scanner_Fix_Ajax {
 
         if ($batch_query->have_posts()) {
             foreach ($batch_query->posts as $post) {
-                $res = $scanner->scan_post($post);
+                $res = $scanner->scan_post($post, 'manual');
                 if (isset($res['results'])) {
                     foreach ($res['results'] as $item) {
                         $batch_videos_checked++;

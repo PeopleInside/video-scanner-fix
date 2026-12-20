@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Video Scanner Fix 1.1.3\n"
+"Project-Id-Version: Video Scanner Fix 1.1.7\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/video-scanner-fix\n"
 "POT-Creation-Date: 2026-03-29 12:00+0000\n"
 "PO-Revision-Date: 2026-03-29 12:00+0000\n"
@@ -608,3 +608,26 @@ msgstr "Quota API di YouTube superata"
 msgid "Vimeo server error"
 msgstr "Errore del server Vimeo"
 
+msgid "Re-checking"
+msgstr "In riverifica"
+
+msgid "Waiting for Re-check"
+msgstr "In attesa di riverifica"
+
+msgid "Click to view videos waiting to be re-checked"
+msgstr "Clicca per vedere i video in attesa di riverifica"
+
+msgid "Confirm Broken Videos"
+msgstr "Conferma Video Guasti"
+
+msgid "hours"
+msgstr "ore"
+
+msgid "When a video looks broken, it is not reported immediately: it is put \"in re-check\" and verified again after this many hours. Only if it is still broken it is marked as broken, included in the email report and the post actions above are applied. This avoids false alerts caused by temporary problems. Set 0 to report broken videos immediately."
+msgstr "Quando un video sembra guasto non viene segnalato subito: viene messo \"in riverifica\" e controllato di nuovo dopo questo numero di ore. Solo se è ancora guasto viene contrassegnato come guasto, incluso nel rapporto via email e vengono applicate le azioni sul post indicate sopra. In questo modo si evitano falsi avvisi causati da problemi temporanei. Imposta 0 per segnalare subito i video guasti."
+
+msgid "Confirmed Broken Videos"
+msgstr "Video Guasti Confermati"
+
+msgid "These videos looked broken during a scan and were verified again after a waiting period: they are still broken."
+msgstr "Questi video sembravano guasti durante una scansione e sono stati controllati di nuovo dopo un periodo di attesa: risultano ancora guasti."
