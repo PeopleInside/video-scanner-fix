@@ -5,6 +5,15 @@ if (!defined('ABSPATH')) {
 
 class Video_Scanner_Fix_Scanner {
 
+    /** Option holding videos that looked broken and are waiting to be re-verified. */
+    const RECHECK_OPTION = 'vsf_recheck_queue';
+
+    /** Default wait (in hours) before a "broken" video is re-verified. */
+    const RECHECK_DEFAULT_HOURS = 3;
+
+    /** How many times the re-check may hit a transient error before giving up. */
+    const RECHECK_MAX_ATTEMPTS = 3;
+
     protected $settings;
 
     public function __construct() {
@@ -66,8 +75,15 @@ class Video_Scanner_Fix_Scanner {
 
     /**
      * Scan a single WP_Post object
+     *
+     * @param WP_Post $post
+     * @param string  $context 'cron' or 'manual' (full scans): a video that looks broken is NOT
+     *                         reported right away, it is put in "re-check" and only reported once
+     *                         it is still broken after the waiting period.
+     *                         Anything else (default): the result is immediate (e.g. the post
+     *                         meta box, where the editor wants the answer now).
      */
-    public function scan_post($post) {
+    public function scan_post($post, $context = 'single') {
         if (!$post || is_wp_error($post)) {
             return array('error' => 'Invalid Post');
         }
@@ -130,6 +146,7 @@ class Video_Scanner_Fix_Scanner {
         $results = array();
         $post_has_broken = false;
         $post_has_geo    = false;
+        $deferred        = in_array($context, array('cron', 'manual'), true);
 
         foreach ($unique_videos as $video) {
             if ($this->is_video_ignored($video['url'], $video['video_id'])) {
@@ -143,10 +160,23 @@ class Video_Scanner_Fix_Scanner {
                     'post_id'       => $post->ID,
                     'post_title'    => $post->post_title
                 );
+                if ($deferred) {
+                    $this->forget_recheck($post->ID, $video['url']);
+                }
             } else {
                 $check = $this->verify_video($video);
                 $check['post_id'] = $post->ID;
                 $check['post_title'] = $post->post_title;
+
+                if ($deferred) {
+                    if ($check['status'] === 'broken') {
+                        // Do not report yet: confirm it first (or confirm it now if the waiting period is over)
+                        $check = $this->apply_recheck_policy($check, $post, $context);
+                    } else {
+                        // Valid / error / geo-restricted: any pending re-check is no longer needed
+                        $this->forget_recheck($post->ID, $video['url']);
+                    }
+                }
 
                 if ($check['status'] === 'broken') {
                     $post_has_broken = true;
@@ -205,6 +235,286 @@ class Video_Scanner_Fix_Scanner {
             'results'       => $results,
             'has_broken'    => $post_has_broken
         );
+    }
+
+    /* ------------------------------------------------------------------
+     * Re-check ("confirm before reporting") logic
+     * ------------------------------------------------------------------ */
+
+    /**
+     * Seconds a video that looks broken must wait before it is verified again.
+     * 0 means the feature is disabled (broken videos are reported immediately, as in 1.1.6).
+     */
+    public function get_recheck_delay() {
+        $hours = isset($this->settings['recheck_delay_hours']) && $this->settings['recheck_delay_hours'] !== ''
+            ? intval($this->settings['recheck_delay_hours'])
+            : self::RECHECK_DEFAULT_HOURS;
+        $hours = max(0, min(48, $hours));
+        return $hours * HOUR_IN_SECONDS;
+    }
+
+    protected function recheck_key($post_id, $video_url) {
+        return md5(intval($post_id) . '|' . esc_url_raw($video_url));
+    }
+
+    protected function get_recheck_queue() {
+        $queue = get_option(self::RECHECK_OPTION, array());
+        return is_array($queue) ? $queue : array();
+    }
+
+    protected function save_recheck_queue($queue) {
+        if (empty($queue)) {
+            delete_option(self::RECHECK_OPTION);
+        } else {
+            update_option(self::RECHECK_OPTION, $queue, false);
+        }
+    }
+
+    /**
+     * Decides what to do with a video that has just been found broken during a full scan.
+     *
+     * - Already confirmed broken by a previous scan  -> stays "broken" (reported as usual).
+     * - Waiting for re-check and the waiting period is over -> confirmed: "broken" (reported).
+     * - Waiting for re-check, period not over yet     -> stays "recheck" (NOT reported).
+     * - First time it looks broken                    -> "recheck" + scheduled (NOT reported).
+     *
+     * @return array the (possibly modified) check result
+     */
+    protected function apply_recheck_policy($check, $post, $context) {
+        $delay = $this->get_recheck_delay();
+        if ($delay <= 0) {
+            return $check; // feature disabled
+        }
+
+        $url   = esc_url_raw($check['video_url']);
+        $key   = $this->recheck_key($post->ID, $url);
+        $queue = $this->get_recheck_queue();
+        $now   = time();
+
+        if (isset($queue[$key])) {
+            if ($now >= intval($queue[$key]['due'])) {
+                // Still broken after the waiting period: confirmed.
+                unset($queue[$key]);
+                $this->save_recheck_queue($queue);
+                return $check;
+            }
+            return $this->as_pending($check, $queue[$key]['first_detected'], $delay);
+        }
+
+        $existing = Video_Scanner_Fix_Logger::get_entry($post->ID, $url);
+        if ($existing && $existing['status'] === 'broken') {
+            return $check; // already confirmed earlier, keep reporting it
+        }
+
+        $queue[$key] = array(
+            'post_id'        => intval($post->ID),
+            'video_url'      => $url,
+            'video_id'       => isset($check['video_id']) ? $check['video_id'] : '',
+            'platform'       => isset($check['platform']) ? $check['platform'] : '',
+            'first_detected' => $now,
+            'due'            => $now + $delay,
+            'attempts'       => 0,
+            'origin'         => ($context === 'manual') ? 'manual' : 'cron',
+        );
+        $this->save_recheck_queue($queue);
+
+        if (class_exists('Video_Scanner_Fix_Cron')) {
+            Video_Scanner_Fix_Cron::schedule_recheck($queue[$key]['due']);
+        }
+
+        return $this->as_pending($check, $now, $delay);
+    }
+
+    protected function as_pending($check, $first_detected, $delay) {
+        $check['status']        = 'recheck';
+        $check['error_message'] = sprintf(
+            'Looked broken (%s). Re-check scheduled; it will be reported only if still broken',
+            isset($check['error_message']) ? $check['error_message'] : ''
+        );
+        return $check;
+    }
+
+    /**
+     * Removes a video from the re-check queue (it turned out valid/ignored/etc.).
+     */
+    protected function forget_recheck($post_id, $video_url) {
+        $queue = $this->get_recheck_queue();
+        if (empty($queue)) {
+            return;
+        }
+        $key = $this->recheck_key($post_id, $video_url);
+        if (isset($queue[$key])) {
+            unset($queue[$key]);
+            $this->save_recheck_queue($queue);
+        }
+    }
+
+    /**
+     * Finds a given video (by URL or ID) among the videos currently present in the post
+     * content and in the configured meta keys.
+     */
+    protected function find_video_in_post($post, $video_url, $video_id = '') {
+        $all_platform_keys = array_keys($this->get_patterns());
+        $found = $this->extract_videos_from_text($post->post_content, $all_platform_keys);
+
+        $meta_keys = isset($this->settings['scan_meta_keys']) ? trim($this->settings['scan_meta_keys']) : '';
+        if (!empty($meta_keys)) {
+            foreach (array_map('trim', explode(',', $meta_keys)) as $key) {
+                if (empty($key)) continue;
+                $meta_val = get_post_meta($post->ID, $key, true);
+                if (is_string($meta_val) && !empty($meta_val)) {
+                    $found = array_merge($found, $this->extract_videos_from_text($meta_val, $all_platform_keys));
+                }
+            }
+        }
+
+        foreach ($found as $v) {
+            if (
+                $v['url'] === $video_url ||
+                esc_url_raw($v['url']) === esc_url_raw($video_url) ||
+                (!empty($v['video_id']) && !empty($video_id) && $v['video_id'] === $video_id)
+            ) {
+                return $v;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Verifies again every video whose waiting period is over.
+     * Videos still broken are marked "broken" (confirmed); the others go back to their real status.
+     * The caller reports the confirmed ones and then calls apply_confirmed_actions().
+     *
+     * @return array confirmed broken items (to be included in the report)
+     */
+    public function process_pending_rechecks() {
+        $queue = $this->get_recheck_queue();
+        if (empty($queue)) {
+            return array();
+        }
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+
+        $now        = time();
+        $started    = $now;
+        $retry_in   = $this->get_recheck_delay();
+        if ($retry_in <= 0) {
+            $retry_in = HOUR_IN_SECONDS;
+        }
+        $allowed_statuses = isset($this->settings['scan_post_statuses']) ? (array)$this->settings['scan_post_statuses'] : array('publish');
+
+        $confirmed = array();
+
+        foreach ($queue as $key => $entry) {
+            if ((time() - $started) > 40) {
+                break; // time budget: the rest is picked up by the next event
+            }
+            if (empty($entry['due']) || intval($entry['due']) > $now) {
+                continue;
+            }
+
+            $post_id = intval($entry['post_id']);
+            $url     = $entry['video_url'];
+            $post    = get_post($post_id);
+            $row     = Video_Scanner_Fix_Logger::get_entry($post_id, $url);
+
+            // Post gone, or the log entry was changed meanwhile (re-checked/ignored by the user, resolved by a scan)
+            if (!$post || $post->post_status === 'trash' || $post->post_status === 'auto-draft' || !$row || $row['status'] !== 'recheck') {
+                unset($queue[$key]);
+                continue;
+            }
+
+            // Post no longer in the scanned statuses: video is not monitored anymore
+            if (!in_array($post->post_status, $allowed_statuses, true)) {
+                Video_Scanner_Fix_Logger::delete_log($row['id']);
+                unset($queue[$key]);
+                continue;
+            }
+
+            $video = $this->find_video_in_post($post, $url, isset($entry['video_id']) ? $entry['video_id'] : '');
+            if (!$video) {
+                // Link removed or replaced in the post: nothing to report
+                Video_Scanner_Fix_Logger::delete_log($row['id']);
+                unset($queue[$key]);
+                continue;
+            }
+
+            if ($this->is_video_ignored($video['url'], $video['video_id'])) {
+                Video_Scanner_Fix_Logger::mark_as_ignored($url, $row['id']);
+                unset($queue[$key]);
+                continue;
+            }
+
+            $check = $this->verify_video($video);
+            $check['post_id']    = $post_id;
+            $check['post_title'] = $post->post_title;
+
+            if ($check['status'] === 'error') {
+                // Could not get an answer (timeout, 5xx...): do not decide, try again later
+                $attempts = intval($entry['attempts']) + 1;
+                if ($attempts < self::RECHECK_MAX_ATTEMPTS) {
+                    $queue[$key]['attempts'] = $attempts;
+                    $queue[$key]['due']      = time() + $retry_in;
+                } else {
+                    Video_Scanner_Fix_Logger::log($check); // shows as "error"; the next full scan evaluates it again
+                    unset($queue[$key]);
+                }
+                continue;
+            }
+
+            Video_Scanner_Fix_Logger::log($check); // valid | broken | geo_restricted
+            unset($queue[$key]);
+
+            if ($check['status'] === 'broken') {
+                $check['origin'] = isset($entry['origin']) ? $entry['origin'] : 'cron';
+                $confirmed[] = $check;
+            }
+        }
+
+        $this->save_recheck_queue($queue);
+
+        return $confirmed;
+    }
+
+    /**
+     * Applies the "broken video" actions (post status, tag) to the posts of the confirmed videos.
+     * Must run AFTER the email report: changing the post status (e.g. to draft) would otherwise make
+     * the report skip the post, because it is no longer in a scanned status.
+     */
+    public function apply_confirmed_actions($confirmed) {
+        $done = array();
+        foreach ($confirmed as $item) {
+            $pid = intval($item['post_id']);
+            if ($pid <= 0 || isset($done[$pid])) {
+                continue;
+            }
+            $post = get_post($pid);
+            if ($post && $post->post_status !== 'trash' && $post->post_status !== 'auto-draft') {
+                $this->apply_broken_actions($post, true, false);
+            }
+            $done[$pid] = true;
+        }
+    }
+
+    /**
+     * Emails the videos that have just been confirmed broken after the re-check.
+     */
+    public function send_recheck_report($confirmed) {
+        $items = array();
+        foreach ($confirmed as $item) {
+            $origin = isset($item['origin']) ? $item['origin'] : 'cron';
+            // Videos spotted by a manual scan follow the "manual scan" email setting
+            if ($origin === 'manual' && empty($this->settings['notify_on_manual'])) {
+                continue;
+            }
+            $items[] = $item;
+        }
+        if (empty($items)) {
+            return false;
+        }
+        return $this->send_automated_scan_summary_email($items, 'recheck');
     }
 
     /**
@@ -675,9 +985,13 @@ class Video_Scanner_Fix_Scanner {
 
         $to = $this->settings['notify_email'];
 
-        $scan_title_label = ($scan_type === 'manual')
-            ? __('Manual Scan Summary', 'video-scanner-fix')
-            : __('Automated Scan Summary', 'video-scanner-fix');
+        if ($scan_type === 'manual') {
+            $scan_title_label = __('Manual Scan Summary', 'video-scanner-fix');
+        } elseif ($scan_type === 'recheck') {
+            $scan_title_label = __('Confirmed Broken Videos', 'video-scanner-fix');
+        } else {
+            $scan_title_label = __('Automated Scan Summary', 'video-scanner-fix');
+        }
 
         /* translators: 1: scan title label, 2: number of issues detected, 3: number of posts affected */
         $subject = sprintf(
@@ -687,9 +1001,13 @@ class Video_Scanner_Fix_Scanner {
             count($grouped_posts)
         );
 
-        $intro_text = ($scan_type === 'manual')
-            ? __('The manual scan by Video Scanner Fix has completed and detected broken or restricted video links in your content.', 'video-scanner-fix')
-            : __('The automated scan by Video Scanner Fix has completed and detected broken or restricted video links in your content.', 'video-scanner-fix');
+        if ($scan_type === 'manual') {
+            $intro_text = __('The manual scan by Video Scanner Fix has completed and detected broken or restricted video links in your content.', 'video-scanner-fix');
+        } elseif ($scan_type === 'recheck') {
+            $intro_text = __('These videos looked broken during a scan and were verified again after a waiting period: they are still broken.', 'video-scanner-fix');
+        } else {
+            $intro_text = __('The automated scan by Video Scanner Fix has completed and detected broken or restricted video links in your content.', 'video-scanner-fix');
+        }
 
         $message  = __('Hello,', 'video-scanner-fix') . "\n\n";
         $message .= $intro_text . "\n\n";

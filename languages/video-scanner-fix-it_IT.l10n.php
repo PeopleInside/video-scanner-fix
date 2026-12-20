@@ -200,5 +200,13 @@ return array(
     'YouTube API server error' => 'Errore del server API di YouTube',
     'YouTube API quota exceeded' => 'Quota API di YouTube superata',
     'Vimeo server error' => 'Errore del server Vimeo',
+    'Re-checking' => 'In riverifica',
+    'Waiting for Re-check' => 'In attesa di riverifica',
+    'Click to view videos waiting to be re-checked' => 'Clicca per vedere i video in attesa di riverifica',
+    'Confirm Broken Videos' => 'Conferma Video Guasti',
+    'hours' => 'ore',
+    'When a video looks broken, it is not reported immediately: it is put "in re-check" and verified again after this many hours. Only if it is still broken it is marked as broken, included in the email report and the post actions above are applied. This avoids false alerts caused by temporary problems. Set 0 to report broken videos immediately.' => 'Quando un video sembra guasto non viene segnalato subito: viene messo "in riverifica" e controllato di nuovo dopo questo numero di ore. Solo se è ancora guasto viene contrassegnato come guasto, incluso nel rapporto via email e vengono applicate le azioni sul post indicate sopra. In questo modo si evitano falsi avvisi causati da problemi temporanei. Imposta 0 per segnalare subito i video guasti.',
+    'Confirmed Broken Videos' => 'Video Guasti Confermati',
+    'These videos looked broken during a scan and were verified again after a waiting period: they are still broken.' => 'Questi video sembravano guasti durante una scansione e sono stati controllati di nuovo dopo un periodo di attesa: risultano ancora guasti.',
   )
 );

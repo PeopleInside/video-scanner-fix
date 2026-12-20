@@ -5,6 +5,9 @@ if (!defined('ABSPATH')) {
 
 class Video_Scanner_Fix_Cron {
 
+    /** Single event that re-verifies the videos that looked broken. */
+    const RECHECK_HOOK = 'vsf_recheck_event';
+
     public function __construct() {
         add_filter('cron_schedules', array(__CLASS__, 'add_cron_intervals'));
     }
@@ -52,10 +55,65 @@ class Video_Scanner_Fix_Cron {
         delete_transient('vsf_cron_scan_lock');
     }
 
+    /**
+     * Makes sure the re-check event fires no later than $timestamp.
+     */
+    public static function schedule_recheck($timestamp) {
+        $timestamp = max(intval($timestamp), time());
+        $next = wp_next_scheduled(self::RECHECK_HOOK);
+        if ($next && $next <= $timestamp) {
+            return; // an earlier (or equal) event already covers it
+        }
+        if ($next) {
+            wp_unschedule_event($next, self::RECHECK_HOOK);
+        }
+        wp_schedule_single_event($timestamp, self::RECHECK_HOOK);
+    }
+
+    /**
+     * (Re)schedules the re-check event for the earliest pending video, or removes it if none is left.
+     */
+    public static function schedule_next_recheck() {
+        $queue = get_option(Video_Scanner_Fix_Scanner::RECHECK_OPTION, array());
+        if (empty($queue) || !is_array($queue)) {
+            self::clear_recheck_event();
+            return;
+        }
+        $due = intval(min(wp_list_pluck($queue, 'due')));
+        // never fire in a tight loop: at least 30 seconds from now
+        self::schedule_recheck(max($due, time() + 30));
+    }
+
+    public static function clear_recheck_event() {
+        $timestamp = wp_next_scheduled(self::RECHECK_HOOK);
+        while ($timestamp) {
+            wp_unschedule_event($timestamp, self::RECHECK_HOOK);
+            $timestamp = wp_next_scheduled(self::RECHECK_HOOK);
+        }
+    }
+
+    /**
+     * Fired by the single re-check event: verifies again the videos that looked broken
+     * and, only for those still broken, applies the actions and sends the email report.
+     */
+    public function run_recheck() {
+        $scanner   = new Video_Scanner_Fix_Scanner();
+        $confirmed = $scanner->process_pending_rechecks();
+
+        if (!empty($confirmed)) {
+            // Email first, post actions (draft/private, tag) after: see apply_confirmed_actions()
+            $scanner->send_recheck_report($confirmed);
+            $scanner->apply_confirmed_actions($confirmed);
+        }
+
+        self::schedule_next_recheck();
+    }
+
     public function init_hooks() {
         add_filter('cron_schedules', array(__CLASS__, 'add_cron_intervals'));
         add_action('vsf_cron_scan_event', array($this, 'run_cron_scan'));
         add_action('vsf_cron_scan_batch_event', array($this, 'run_cron_scan_batch'));
+        add_action(self::RECHECK_HOOK, array($this, 'run_recheck'));
     }
 
     public static function add_cron_intervals($schedules) {
@@ -89,6 +147,11 @@ class Video_Scanner_Fix_Cron {
 
         // Clean up any orphaned log entries from deleted or trashed posts
         Video_Scanner_Fix_Logger::clean_orphaned_logs();
+
+        // Safety net: if videos are waiting for a re-check but the event got lost, schedule it again
+        if (!wp_next_scheduled(self::RECHECK_HOOK)) {
+            self::schedule_next_recheck();
+        }
 
         $started_at     = intval(get_option('vsf_cron_scan_started_at', 0));
         $is_locked      = (bool) get_transient('vsf_cron_scan_lock');
@@ -211,7 +274,7 @@ class Video_Scanner_Fix_Cron {
                     continue;
                 }
 
-                $res = $scanner->scan_post($post);
+                $res = $scanner->scan_post($post, 'cron');
                 $progress['scanned_posts']++;
 
                 if (isset($res['results']) && is_array($res['results'])) {
@@ -228,6 +291,12 @@ class Video_Scanner_Fix_Cron {
                             $progress['issues'][] = $item;
                         } elseif ($item['status'] === 'geo_restricted') {
                             $progress['issues'][] = $item;
+                        } elseif ($item['status'] === 'recheck') {
+                            // Looked broken: NOT reported (no email) until the re-check confirms it
+                            if (!isset($progress['rechecks_pending'])) {
+                                $progress['rechecks_pending'] = 0;
+                            }
+                            $progress['rechecks_pending']++;
                         }
                     }
                 }
@@ -275,6 +344,7 @@ class Video_Scanner_Fix_Cron {
             'videos_checked'  => $progress['videos_checked'],
             'broken_found'    => $progress['broken_found'],
             'errors_found'    => isset($progress['errors_found']) ? $progress['errors_found'] : 0,
+            'rechecks_pending'=> isset($progress['rechecks_pending']) ? $progress['rechecks_pending'] : 0,
             'completed_at'    => time(),
             'type'            => 'cron'
         ));

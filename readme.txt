@@ -3,7 +3,7 @@ Contributors: peopleinside
 Requires at least: 6.5
 Tested up to: 7.1.4
 Requires PHP: 7.4
-Stable tag: 1.1.6
+Stable tag: 1.1.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,12 @@ You use this software entirely at your own risk. The authors and contributors ar
 
 == Changelog ==
 
+= 1.1.7 =
+* New: a video that looks broken is no longer reported right away. It is first put "in re-check" and verified again after a configurable number of hours (default 3, setting "Confirm Broken Videos" in Actions & Alerts, 0 = report immediately).
+* Only videos still broken after the re-check are marked as broken, included in the email report and subject to the post actions (draft/private status, tag). This avoids false alerts caused by temporary problems.
+* Applies to automated (WP-Cron) and manual batch scans. The single-post meta box and the per-row "Re-check" button stay immediate.
+* New "Re-checking" status in the log, filter and dashboard card.
+
 = 1.1.6 =
 * self-update process improvement
 
@@ -102,6 +108,9 @@ You use this software entirely at your own risk. The authors and contributors ar
 * Initial stable release.
 
 == Upgrade Notice ==
+
+= 1.1.7 =
+Broken videos are now re-verified after a few hours before being reported by email, to avoid false alerts caused by temporary problems.
 
 = 1.1.4 =
 Important update: fixes an issue where GitHub release downloads could be silently blocked. All users should update to this version.

@@ -55,6 +55,7 @@
             if (stats.valid !== undefined) $('.vsf-stat-valid .vsf-stat-number').text(stats.valid);
             if (stats.geo_restricted !== undefined) $('.vsf-stat-clickable[data-filter="geo_restricted"] .vsf-stat-number').text(stats.geo_restricted);
             if (stats.ignored !== undefined) $('.vsf-stat-clickable[data-filter="ignored"] .vsf-stat-number').text(stats.ignored);
+            if (stats.recheck !== undefined) $('.vsf-stat-clickable[data-filter="recheck"] .vsf-stat-number').text(stats.recheck);
             if (stats.last_scan !== undefined) $('#vsf-last-scan-display').text(stats.last_scan);
             if (stats.next_scan !== undefined) $('#vsf-next-scan-display').text(stats.next_scan);
         }
@@ -102,6 +103,8 @@
 
                             if (statusLower === 'broken') {
                                 badgeHtml = '<span class="vsf-badge vsf-badge-danger">' + (vsf_vars.strings.broken || 'Broken') + '</span>';
+                            } else if (statusLower === 'recheck') {
+                                badgeHtml = '<span class="vsf-badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #7dd3fc;">' + (vsf_vars.strings.rechecking || 'Re-checking') + '</span>';
                             } else if (statusLower === 'error') {
                                 badgeHtml = '<span class="vsf-badge" style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5;">' + (vsf_vars.strings.error || 'Error') + '</span>';
                             } else if (statusLower === 'geo_restricted') {
@@ -472,6 +475,9 @@
                         $('.vsf-stat-valid .vsf-stat-number').text(data.stats.valid);
                         $('.vsf-stat-clickable[data-filter="geo_restricted"] .vsf-stat-number').text(data.stats.geo_restricted);
                         $('.vsf-stat-clickable[data-filter="ignored"] .vsf-stat-number').text(data.stats.ignored);
+                        if (data.stats.recheck !== undefined) {
+                            $('.vsf-stat-clickable[data-filter="recheck"] .vsf-stat-number').text(data.stats.recheck);
+                        }
                     }
 
                     // Render Logs Feed
@@ -485,6 +491,8 @@
                                 cssClass = 'vsf-log-entry-error';
                             } else if (statusLower === 'ignored') {
                                 cssClass = 'vsf-log-entry-ignored';
+                            } else if (statusLower === 'recheck') {
+                                cssClass = 'vsf-log-entry-recheck';
                             }
 
                             var ignoreBtnHtml = '';

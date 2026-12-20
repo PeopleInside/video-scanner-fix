@@ -3,7 +3,7 @@
  * Plugin Name: Video Scanner Fix
  * Plugin URI:  https://github.com/PeopleInside/video-scanner-fix
  * Description: Scans WordPress posts and custom fields for broken video links and embeds, featuring automated schedules, real-time manual scanning, and action triggers.
- * Version:     1.1.6
+ * Version:     1.1.7
  * Author:      peopleinside
  * Author URI:  https://github.com/peopleinside
  * License:     GPL-2.0-or-later
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
     exit; // Exit if accessed directly
 }
 
-define('VSF_VERSION', '1.1.6');
+define('VSF_VERSION', '1.1.7');
 define('VSF_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('VSF_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('VSF_PLUGIN_BASENAME', plugin_basename(__FILE__));
@@ -35,6 +35,7 @@ require_once VSF_PLUGIN_DIR . 'includes/class-vsf-updater.php';
 function vsf_activate_plugin() {
     Video_Scanner_Fix_Logger::create_tables();
     Video_Scanner_Fix_Cron::register_schedule();
+    Video_Scanner_Fix_Cron::schedule_next_recheck();
 
     $defaults = array(
         'enabled_platforms' => array('youtube', 'vimeo', 'dailymotion', 'googledrive', 'archive', 'doodstream', 'mixcloud'),
@@ -50,6 +51,7 @@ function vsf_activate_plugin() {
         'notify_email'      => get_option('admin_email'),
         'notify_on_broken'  => false,
         'notify_on_manual'  => false,
+        'recheck_delay_hours' => 3, // hours before a video that looks broken is verified again (0 = report immediately)
         'youtube_api_key'   => '',
         'vimeo_token'       => '',
     );
@@ -72,6 +74,7 @@ register_activation_hook(__FILE__, 'vsf_activate_plugin');
  */
 function vsf_deactivate_plugin() {
     Video_Scanner_Fix_Cron::clear_schedule();
+    Video_Scanner_Fix_Cron::clear_recheck_event();
 }
 register_deactivation_hook(__FILE__, 'vsf_deactivate_plugin');
 
